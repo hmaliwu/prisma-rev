@@ -33,31 +33,39 @@
   <script>
     const GAS_BASE_URL = "https://script.google.com/macros/s/AKfycbym-JCYoQGPhCgnM7HRbcDq8GeJrtyMfHzXhb17M_Ah9cXsmyA3h8R8g59mNXbLsBeKmg/exec";
     const iframe = document.getElementById("prismaFrame");
-
-    // 1. Muat aplikasi GAS
     iframe.src = GAS_BASE_URL;
 
-    // 2. Setelah iframe siap, kirimkan sesi login & menu terakhir yang tersimpan di browser
-    iframe.addEventListener("load", function() {
+    function sendSavedStateToGas() {
       const savedToken = localStorage.getItem("PRISMA26_SESSION_TOKEN") || "";
-      const savedAdminToken = localStorage.getItem("PRISMA26_ADMIN_TOKEN") || "";
       const hashRoute = window.location.hash.replace(/^#/, "");
-      const savedRoute = hashRoute || localStorage.getItem("PRISMA26_LAST_ROUTE") || "";
+      const savedRoute = (hashRoute && hashRoute !== "login")
+        ? hashRoute
+        : (localStorage.getItem("PRISMA26_LAST_ROUTE") || "dashboard");
 
-      iframe.contentWindow.postMessage({
-        type: "PRISMA_RESTORE",
-        sessionToken: savedToken,
-        adminToken: savedAdminToken,
-        route: savedRoute
-      }, "*");
+      if (iframe.contentWindow) {
+        iframe.contentWindow.postMessage({
+          type: "PRISMA_RESTORE",
+          sessionToken: savedToken,
+          route: savedRoute
+        }, "*");
+      }
+    }
+
+    iframe.addEventListener("load", function() {
+      sendSavedStateToGas();
+      setTimeout(sendSavedStateToGas, 1200);
     });
 
-    // 3. Dengarkan sinyal dari Google Apps Script (Login, Logout, Ganti Menu)
     window.addEventListener("message", function(event) {
       const data = event.data;
       if (!data || !data.type) return;
 
-      // Simpan token sekolah saat berhasil login
+      // Aplikasi GAS mengirim sinyal bahwa ia sudah siap -> kirim ulang sesi
+      if (data.type === "PRISMA_GAS_READY") {
+        sendSavedStateToGas();
+      }
+
+      // Simpan token saat login berhasil
       if (data.type === "PRISMA_SESSION") {
         if (data.sessionToken) {
           localStorage.setItem("PRISMA26_SESSION_TOKEN", data.sessionToken);
@@ -66,16 +74,7 @@
         }
       }
 
-      // Simpan token admin jika login Super Admin
-      if (data.type === "PRISMA_ADMIN_SESSION") {
-        if (data.adminToken) {
-          localStorage.setItem("PRISMA26_ADMIN_TOKEN", data.adminToken);
-        } else {
-          localStorage.removeItem("PRISMA26_ADMIN_TOKEN");
-        }
-      }
-
-      // Ubah ujung URL & simpan menu terakhir setiap kali user pindah menu
+      // Update ujung link (#bku, #rab, dll.) saat pindah menu
       if (data.type === "PRISMA_ROUTE") {
         const page = (data.page || "").replace(/^#/, "");
         if (page === "login") {
@@ -92,10 +91,9 @@
       }
     });
 
-    // 4. Jika user mengubah hash URL secara manual
     window.addEventListener("hashchange", function() {
       const route = window.location.hash.replace(/^#/, "");
-      if (route) {
+      if (route && iframe.contentWindow) {
         iframe.contentWindow.postMessage({ type: "PRISMA_GOTO", route: route }, "*");
       }
     });
