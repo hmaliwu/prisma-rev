@@ -33,39 +33,25 @@
   <script>
     const GAS_BASE_URL = "https://script.google.com/macros/s/AKfycbym-JCYoQGPhCgnM7HRbcDq8GeJrtyMfHzXhb17M_Ah9cXsmyA3h8R8g59mNXbLsBeKmg/exec";
     const iframe = document.getElementById("prismaFrame");
-    iframe.src = GAS_BASE_URL;
 
-    function sendSavedStateToGas() {
-      const savedToken = localStorage.getItem("PRISMA26_SESSION_TOKEN") || "";
-      const hashRoute = window.location.hash.replace(/^#/, "");
-      const savedRoute = (hashRoute && hashRoute !== "login")
-        ? hashRoute
-        : (localStorage.getItem("PRISMA26_LAST_ROUTE") || "dashboard");
+    // 1. Saat dibuka atau di-refresh, langsung tempelkan token & rute terakhir ke URL iframe GAS
+    const savedToken = localStorage.getItem("PRISMA26_SESSION_TOKEN") || "";
+    const hashRoute = window.location.hash.replace(/^#/, "");
+    const savedRoute = (hashRoute && hashRoute !== "login")
+      ? hashRoute
+      : (localStorage.getItem("PRISMA26_LAST_ROUTE") || "dashboard");
 
-      if (iframe.contentWindow) {
-        iframe.contentWindow.postMessage({
-          type: "PRISMA_RESTORE",
-          sessionToken: savedToken,
-          route: savedRoute
-        }, "*");
-      }
+    if (savedToken) {
+      iframe.src = `${GAS_BASE_URL}?token=${encodeURIComponent(savedToken)}&route=${encodeURIComponent(savedRoute)}`;
+    } else {
+      iframe.src = GAS_BASE_URL;
     }
 
-    iframe.addEventListener("load", function() {
-      sendSavedStateToGas();
-      setTimeout(sendSavedStateToGas, 1200);
-    });
-
+    // 2. Dengarkan sinyal dari dalam GAS (arah GAS -> GitHub Pages tidak diblokir warden)
     window.addEventListener("message", function(event) {
       const data = event.data;
       if (!data || !data.type) return;
 
-      // Aplikasi GAS mengirim sinyal bahwa ia sudah siap -> kirim ulang sesi
-      if (data.type === "PRISMA_GAS_READY") {
-        sendSavedStateToGas();
-      }
-
-      // Simpan token saat login berhasil
       if (data.type === "PRISMA_SESSION") {
         if (data.sessionToken) {
           localStorage.setItem("PRISMA26_SESSION_TOKEN", data.sessionToken);
@@ -74,7 +60,6 @@
         }
       }
 
-      // Update ujung link (#bku, #rab, dll.) saat pindah menu
       if (data.type === "PRISMA_ROUTE") {
         const page = (data.page || "").replace(/^#/, "");
         if (page === "login") {
@@ -88,13 +73,6 @@
             history.replaceState(null, "", newHash);
           }
         }
-      }
-    });
-
-    window.addEventListener("hashchange", function() {
-      const route = window.location.hash.replace(/^#/, "");
-      if (route && iframe.contentWindow) {
-        iframe.contentWindow.postMessage({ type: "PRISMA_GOTO", route: route }, "*");
       }
     });
   </script>
