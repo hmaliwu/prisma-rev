@@ -25,9 +25,62 @@
 </head>
 <body>
   <iframe 
-    src="https://script.google.com/macros/s/AKfycbym-JCYoQGPhCgnM7HRbcDq8GeJrtyMfHzXhb17M_Ah9cXsmyA3h8R8g59mNXbLsBeKmg/exec" 
+    id="prismaFrame"
     allow="fullscreen; clipboard-write"
     loading="eager">
   </iframe>
+
+  <script>
+    const GAS_BASE_URL = "https://script.google.com/macros/s/AKfycbym-JCYoQGPhCgnM7HRbcDq8GeJrtyMfHzXhb17M_Ah9cXsmyA3h8R8g59mNXbLsBeKmg/exec";
+    const iframe = document.getElementById("prismaFrame");
+
+    // 1. Muat aplikasi saat pertama dibuka atau di-refresh
+    function initApp() {
+      const savedRoute = window.location.hash.replace(/^#/, "") || localStorage.getItem("prisma_last_route") || "";
+      iframe.src = savedRoute ? `${GAS_BASE_URL}?page=${encodeURIComponent(savedRoute)}` : GAS_BASE_URL;
+    }
+
+    // 2. Saat iframe selesai dimuat, kirimkan sesi login & rute terakhir yang tersimpan di browser
+    iframe.addEventListener("load", function() {
+      const savedSession = localStorage.getItem("prisma_session");
+      const savedRoute = window.location.hash.replace(/^#/, "") || localStorage.getItem("prisma_last_route") || "";
+      if (savedSession || savedRoute) {
+        iframe.contentWindow.postMessage({
+          type: "PRISMA_RESTORE_STATE",
+          session: savedSession ? JSON.parse(savedSession) : null,
+          route: savedRoute
+        }, "*");
+      }
+    });
+
+    // 3. Terima sinyal login, logout, dan perpindahan menu dari aplikasi PRISMA 2026
+    window.addEventListener("message", function(event) {
+      if (!event.data || !event.data.type) return;
+
+      // Simpan sesi saat user berhasil login
+      if (event.data.type === "PRISMA_LOGIN_SUCCESS") {
+        localStorage.setItem("prisma_session", JSON.stringify(event.data.session));
+      }
+
+      // Hapus sesi saat user klik Logout
+      if (event.data.type === "PRISMA_LOGOUT") {
+        localStorage.removeItem("prisma_session");
+        localStorage.removeItem("prisma_last_route");
+        history.replaceState(null, "", window.location.pathname);
+      }
+
+      // Ubah ujung URL & simpan posisi menu terakhir saat user pindah menu
+      if (event.data.type === "PRISMA_ROUTE_CHANGE") {
+        const cleanRoute = event.data.route ? event.data.route.replace(/^#/, "") : "";
+        localStorage.setItem("prisma_last_route", cleanRoute);
+        const newHash = cleanRoute ? "#" + cleanRoute : "";
+        if (window.location.hash !== newHash) {
+          history.replaceState(null, "", newHash || window.location.pathname);
+        }
+      }
+    });
+
+    initApp();
+  </script>
 </body>
 </html>
